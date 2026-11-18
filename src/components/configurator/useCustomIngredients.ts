@@ -65,5 +65,35 @@ export function useCustomIngredients() {
     });
   }, []);
 
-  return { items, add, remove };
+  /** Moves every ingredient of one own subtitle to a new subtitle name. */
+  const renameSection = useCallback(
+    (pillarId: string, from: string, to: string) => {
+      const label = normalizeName(to);
+      if (!label || label === from) return;
+      const moving = items.filter((item) => item.pillarId === pillarId && item.section === from);
+      const moved = moving.map((item) => ({
+        ...item,
+        section: label,
+        id: customIngredientId(pillarId, label, item.name),
+      }));
+      const movingIds = moving.map((item) => item.id);
+      setItems((previous) => [
+        ...previous.filter((item) => !movingIds.includes(item.id)),
+        ...moved.filter((item) => !previous.some((existing) => existing.id === item.id)),
+      ]);
+      for (const item of moved) {
+        saveCustomIngredient(item).catch((error: unknown) => {
+          console.warn("[custom-ingredients] Could not save ingredient.", error);
+        });
+      }
+      for (const id of movingIds) {
+        deleteCustomIngredient(id).catch((error: unknown) => {
+          console.warn("[custom-ingredients] Could not delete ingredient.", error);
+        });
+      }
+    },
+    [items],
+  );
+
+  return { items, add, remove, renameSection };
 }

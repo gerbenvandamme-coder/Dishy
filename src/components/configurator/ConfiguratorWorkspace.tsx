@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import type { Dish, IngredientGroup, WeeklyMealPlan } from "@/types/dish";
 import { getMealPlan, saveMealPlan } from "@/lib/supabase";
 import { useApp } from "@/components/app/AppProvider";
@@ -19,6 +19,7 @@ import { TemplateWizard } from "@/components/configurator/TemplateWizard";
 import { CustomDishBuilder } from "@/components/configurator/CustomDishBuilder";
 import { SaveDishPanel } from "@/components/configurator/SaveDishPanel";
 import { useCustomIngredients } from "@/components/configurator/useCustomIngredients";
+import { useBuilderOverrides } from "@/components/configurator/useBuilderOverrides";
 
 /** Where the user lands after saving a dish. */
 const AFTER_SAVE_PATH = "/gerechten";
@@ -48,6 +49,8 @@ export function ConfiguratorWorkspace() {
   const router = useRouter();
   const { dishes, upsertDish } = useApp();
   const customIngredients = useCustomIngredients();
+  const builderOverrides = useBuilderOverrides();
+  const pathname = usePathname();
 
   // "?dag=YYYY-MM-DD" is set by the weekplanner when the user wants a one-off dish for that day.
   const search = useSyncExternalStore(subscribeNoop, getSearch, getServerValue);
@@ -57,6 +60,20 @@ export function ConfiguratorWorkspace() {
   const weekDate = fromPlanner ? dayParam : "";
   const [plan, setPlan] = useState<WeeklyMealPlan[]>([]);
   const [addingToWeek, setAddingToWeek] = useState(false);
+
+  // The "Zet op weekmenu" button must never stay in its loading state. When the user comes back
+  // to this page (client navigation keeps it alive, or the browser restores it), the work is over.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reset on (re)entering the page
+    setAddingToWeek(false);
+  }, [pathname]);
+  useEffect(() => {
+    const reset = () => setAddingToWeek(false);
+    window.addEventListener("pageshow", reset);
+    return () => {
+      window.removeEventListener("pageshow", reset);
+    };
+  }, []);
 
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   const [customName, setCustomName] = useState<string | null>(null);
@@ -187,6 +204,8 @@ export function ConfiguratorWorkspace() {
         onAdd={handleAdd}
         onAddCustom={customIngredients.add}
         onRemoveCustom={customIngredients.remove}
+        onRenameCustomSection={customIngredients.renameSection}
+        overrides={builderOverrides}
       />
 
       <SaveDishPanel

@@ -345,3 +345,105 @@ export function subscribeToCustomIngredients(onChange: () => void): () => void {
     void client.removeChannel(channel);
   };
 }
+
+/* ------------------------------------------------------------------ */
+/* Builder overrides: hidden catalog options and renamed subtitles     */
+/* ------------------------------------------------------------------ */
+
+export interface BuilderOverride {
+  /** Deterministic from kind, pillar and key, so the same override is never stored twice. */
+  id: string;
+  /** "hidden_option" hides a built-in ingredient, "section_label" renames a built-in subtitle. */
+  kind: "hidden_option" | "section_label";
+  pillarId: string;
+  /** hidden_option: "<section>:<ingredient>". section_label: the original subtitle. */
+  key: string;
+  /** section_label: the new subtitle. Unused for hidden_option. */
+  value: string | null;
+}
+
+const BUILDER_OVERRIDES_TABLE = "builder_overrides";
+const BUILDER_OVERRIDES_STORAGE_KEY = "dishy:builder-overrides";
+
+interface BuilderOverrideRow {
+  id: string;
+  kind: string;
+  pillar_id: string;
+  key: string;
+  value: string | null;
+}
+
+function rowToBuilderOverride(row: BuilderOverrideRow): BuilderOverride {
+  return {
+    id: row.id,
+    kind: row.kind === "section_label" ? "section_label" : "hidden_option",
+    pillarId: row.pillar_id,
+    key: row.key,
+    value: row.value,
+  };
+}
+
+/** Loads the overrides from Supabase, or from localStorage when the table is missing or unreachable. */
+export async function getBuilderOverrides(): Promise<BuilderOverride[]> {
+  if (supabase) {
+    const { data, error } = await supabase.from(BUILDER_OVERRIDES_TABLE).select("*");
+    if (error) {
+      console.warn("[supabase] Could not load builder overrides, using localStorage.", error.message);
+    } else {
+      const items = ((data ?? []) as BuilderOverrideRow[]).map(rowToBuilderOverride);
+      writeLocal(BUILDER_OVERRIDES_STORAGE_KEY, items);
+      return items;
+    }
+  }
+  return readLocal<BuilderOverride>(BUILDER_OVERRIDES_STORAGE_KEY) ?? [];
+}
+
+/** Stores one override locally first, then upserts it remotely when configured. */
+export async function saveBuilderOverride(item: BuilderOverride): Promise<void> {
+  const local = readLocal<BuilderOverride>(BUILDER_OVERRIDES_STORAGE_KEY) ?? [];
+  writeLocal(BUILDER_OVERRIDES_STORAGE_KEY, [...local.filter((existing) => existing.id !== item.id), item]);
+  if (!supabase) return;
+
+  const { error } = await supabase.from(BUILDER_OVERRIDES_TABLE).upsert(
+    { id: item.id, kind: item.kind, pillar_id: item.pillarId, key: item.key, value: item.value },
+    { onConflict: "id" },
+  );
+  if (error) {
+    console.warn("[supabase] Could not sync builder override, kept in localStorage.", error.message);
+  }
+}
+
+/** Removes overrides locally and, when configured, remotely. */
+export async function deleteBuilderOverrides(ids: readonly string[]): Promise<void> {
+  if (ids.length === 0) return;
+  const local = readLocal<BuilderOverride>(BUILDER_OVERRIDES_STORAGE_KEY) ?? [];
+  writeLocal(
+    BUILDER_OVERRIDES_STORAGE_KEY,
+    local.filter((existing) => !ids.includes(existing.id)),
+  );
+  if (!supabase) return;
+
+  const { error } = await supabase.from(BUILDER_OVERRIDES_TABLE).delete().in("id", [...ids]);
+  if (error) {
+    console.warn("[supabase] Could not delete builder overrides remotely.", error.message);
+  }
+}
+
+/** Calls onChange whenever another session changes the builder_overrides table. */
+export function subscribeToBuilderOverrides(onChange: () => void): () => void {
+  const client = supabase;
+  if (!client) return () => {};
+
+  const channel = client
+    .channel("builder-overrides-changes")
+    .on(
+      "postgres_changes",
+      { event: "*", schema: "public", table: BUILDER_OVERRIDES_TABLE },
+      () => onChange(),
+    )
+    .subscribe();
+
+  return () => {
+    void client.removeChannel(channel);
+  };
+}

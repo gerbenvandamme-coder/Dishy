@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { Check, Plus, X } from "lucide-react";
+import { Check, Plus, RotateCcw, X } from "lucide-react";
 import type { IngredientGroup } from "@/types/dish";
 import { cn } from "@/lib/utils";
 import {
@@ -19,6 +19,8 @@ import {
   type BuilderSection,
 } from "@/components/configurator/builderCatalog";
 import type { CustomIngredient, NewCustomIngredient } from "@/types/customIngredient";
+import { useApp } from "@/components/app/AppProvider";
+import type { BuilderOverrides } from "@/components/configurator/useBuilderOverrides";
 
 const MAX_INGREDIENT_LENGTH = 60;
 const MAX_SECTION_LENGTH = 40;
@@ -30,25 +32,58 @@ function capitalize(value: string): string {
   return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
+/** Subtitle that can be typed over in edit mode. Saves on blur or Enter; Escape or an empty name reverts. */
+function SectionNameInput({ value, onCommit }: { value: string; onCommit: (next: string) => void }) {
+  const [text, setText] = useState(value);
+  return (
+    <input
+      value={text}
+      maxLength={MAX_SECTION_LENGTH}
+      aria-label={`Naam van de subtitel ${value}`}
+      onChange={(event) => setText(event.target.value)}
+      onBlur={() => {
+        const clean = normalizeName(text);
+        if (!clean) setText(value);
+        else if (clean !== value) onCommit(clean);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") event.currentTarget.blur();
+        if (event.key === "Escape") {
+          setText(value);
+          event.currentTarget.blur();
+        }
+      }}
+      className={cn(neoWell, "min-h-9 min-w-0 flex-1 px-3 py-1 text-xs font-bold tracking-wide uppercase")}
+    />
+  );
+}
+
 interface PillarCardProps {
   pillar: BuilderPillar;
   draft: Draft;
   /** Shared, user-added ingredients. Only the ones for this pillar are shown. */
   customItems: readonly CustomIngredient[];
+  /** Edit mode shows the remove buttons and lets subtitles be renamed. */
+  editMode: boolean;
+  overrides: BuilderOverrides;
   onToggle: (group: IngredientGroup, name: string) => void;
   onAdd: (group: IngredientGroup, name: string) => void;
   onAddCustom: (input: NewCustomIngredient) => void;
   onRemoveCustom: (id: string) => void;
+  onRenameCustomSection: (pillarId: string, from: string, to: string) => void;
 }
 
 function PillarCard({
   pillar,
   draft,
   customItems,
+  editMode,
+  overrides,
   onToggle,
   onAdd,
   onAddCustom,
   onRemoveCustom,
+  onRenameCustomSection,
 }: PillarCardProps) {
   const groups = Array.from(new Set(pillar.sections.map((section) => section.group)));
   const accent = PILLAR_STYLE[groups[0]];
@@ -74,6 +109,27 @@ function PillarCard({
   }
   const allSections: readonly BuilderSection[] = [...pillar.sections, ...ownSections];
 
+  const isBuiltIn = (label: string) => pillar.sections.some((section) => section.label === label);
+  /** Subtitle as shown: a renamed built-in subtitle, or the label itself. */
+  const displayLabel = (label: string) =>
+    isBuiltIn(label) ? overrides.labelFor(pillar.id, label) : label;
+  const visibleOptions = (section: BuilderSection) =>
+    section.options.filter((option) => !overrides.isHidden(pillar.id, section.label, option));
+
+  const handleRename = (section: BuilderSection, next: string) => {
+    const taken = allSections.some(
+      (other) => other.label !== section.label && sameName(displayLabel(other.label), next),
+    );
+    if (taken) return;
+    if (isBuiltIn(section.label)) overrides.renameSection(pillar.id, section.label, next);
+    else onRenameCustomSection(pillar.id, section.label, next);
+  };
+
+  const handleHide = (section: BuilderSection, option: string) => {
+    if (hasItem(draft, section.group, option)) onToggle(section.group, option);
+    overrides.hide(pillar.id, section.label, option);
+  };
+
   const addingToNew = sectionKey === NEW_SECTION;
   const trimmedNewSection = capitalize(normalizeName(newSection));
   const canAdd =
@@ -87,7 +143,7 @@ function PillarCard({
           !allSections.some(
             (section) =>
               section.group === group &&
-              (section.options.some((option) => sameName(option, item)) ||
+              (visibleOptions(section).some((option) => sameName(option, item)) ||
                 customFor(section.label).some((custom) => sameName(custom.name, item))),
           ),
       )
@@ -135,33 +191,52 @@ function PillarCard({
       {allSections.map((section) => {
         const own = customFor(section.label);
         const chosenCount =
-          section.options.filter((option) => hasItem(draft, section.group, option)).length +
+          visibleOptions(section).filter((option) => hasItem(draft, section.group, option)).length +
           own.filter((custom) => hasItem(draft, section.group, custom.name)).length;
         return (
           <div key={section.label} className="flex flex-col gap-2">
-            <p className="flex items-center gap-2 text-xs font-bold tracking-wide text-foreground/80 uppercase">
-              <span aria-hidden className={cn("size-2 rounded-full", accent.dot)} />
-              {section.label}
+            <div className="flex items-center gap-2 text-xs font-bold tracking-wide text-foreground/80 uppercase">
+              <span aria-hidden className={cn("size-2 shrink-0 rounded-full", accent.dot)} />
+              {editMode ? (
+                <SectionNameInput
+                  key={displayLabel(section.label)}
+                  value={displayLabel(section.label)}
+                  onCommit={(next) => handleRename(section, next)}
+                />
+              ) : (
+                displayLabel(section.label)
+              )}
               {chosenCount > 0 && (
                 <span className="rounded-full bg-sage-tint px-2 py-0.5 text-[0.7rem] font-semibold text-sage-ink normal-case">
                   {chosenCount} gekozen
                 </span>
               )}
-            </p>
+            </div>
             <div className="flex flex-wrap gap-2">
-              {section.options.map((option) => {
+              {visibleOptions(section).map((option) => {
                 const pressed = hasItem(draft, section.group, option);
                 return (
-                  <button
-                    key={option}
-                    type="button"
-                    aria-pressed={pressed}
-                    onClick={() => onToggle(section.group, option)}
-                    className={neoToggle(pressed, "sm")}
-                  >
-                    {pressed && <Check className="size-4" aria-hidden />}
-                    {option}
-                  </button>
+                  <span key={option} className="inline-flex items-center gap-1">
+                    <button
+                      type="button"
+                      aria-pressed={pressed}
+                      onClick={() => onToggle(section.group, option)}
+                      className={neoToggle(pressed, "sm")}
+                    >
+                      {pressed && <Check className="size-4" aria-hidden />}
+                      {option}
+                    </button>
+                    {editMode && (
+                      <button
+                        type="button"
+                        aria-label={`${option} uit de lijst verwijderen`}
+                        onClick={() => handleHide(section, option)}
+                        className={neoIconButton}
+                      >
+                        <X className="size-4" aria-hidden />
+                      </button>
+                    )}
+                  </span>
                 );
               })}
               {own.map((custom) => {
@@ -177,14 +252,16 @@ function PillarCard({
                       {pressed && <Check className="size-4" aria-hidden />}
                       {custom.name}
                     </button>
-                    <button
-                      type="button"
-                      aria-label={`${custom.name} uit de lijst verwijderen`}
-                      onClick={() => onRemoveCustom(custom.id)}
-                      className={neoIconButton}
-                    >
-                      <X className="size-4" aria-hidden />
-                    </button>
+                    {editMode && (
+                      <button
+                        type="button"
+                        aria-label={`${custom.name} uit de lijst verwijderen`}
+                        onClick={() => onRemoveCustom(custom.id)}
+                        className={neoIconButton}
+                      >
+                        <X className="size-4" aria-hidden />
+                      </button>
+                    )}
                   </span>
                 );
               })}
@@ -214,6 +291,17 @@ function PillarCard({
             ))}
           </div>
         </div>
+      )}
+
+      {editMode && overrides.hiddenCount(pillar.id) > 0 && (
+        <button
+          type="button"
+          onClick={() => overrides.restoreHidden(pillar.id)}
+          className="inline-flex min-h-11 cursor-pointer items-center gap-2 self-start rounded-2xl px-2 text-sm font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        >
+          <RotateCcw className="size-4" aria-hidden />
+          Verwijderde ingrediënten terugzetten ({overrides.hiddenCount(pillar.id)})
+        </button>
       )}
 
       {addOpen ? (
@@ -247,7 +335,7 @@ function PillarCard({
             >
               {allSections.map((section) => (
                 <option key={section.label} value={section.label}>
-                  {section.label}
+                  {displayLabel(section.label)}
                 </option>
               ))}
               <option value={NEW_SECTION}>+ Nieuwe subtitel…</option>
@@ -321,6 +409,8 @@ interface CustomDishBuilderProps {
   onAdd: (group: IngredientGroup, name: string) => void;
   onAddCustom: (input: NewCustomIngredient) => void;
   onRemoveCustom: (id: string) => void;
+  onRenameCustomSection: (pillarId: string, from: string, to: string) => void;
+  overrides: BuilderOverrides;
 }
 
 /** Free-form builder: pick or type ingredients under the four pillars. */
@@ -331,7 +421,10 @@ export function CustomDishBuilder({
   onAdd,
   onAddCustom,
   onRemoveCustom,
+  onRenameCustomSection,
+  overrides,
 }: CustomDishBuilderProps) {
+  const { editMode } = useApp();
   return (
     <section aria-labelledby="builder-heading" className="tactile-raised rounded-3xl p-4 sm:p-6">
       <div className="mb-5">
@@ -341,6 +434,7 @@ export function CustomDishBuilder({
         <p className="text-sm text-muted-foreground">
           Tik op een ingrediënt om het toe te voegen. Tik nog eens om het terug te leggen. Mis je
           iets? Voeg het toe en kies onder welke subtitel het hoort.
+          {editMode && " Bewerkmodus staat aan: verwijder ingrediënten met het kruisje en pas een subtitel aan door de naam te typen."}
         </p>
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
@@ -350,10 +444,13 @@ export function CustomDishBuilder({
             pillar={pillar}
             draft={draft}
             customItems={customItems}
+            editMode={editMode}
+            overrides={overrides}
             onToggle={onToggle}
             onAdd={onAdd}
             onAddCustom={onAddCustom}
             onRemoveCustom={onRemoveCustom}
+            onRenameCustomSection={onRenameCustomSection}
           />
         ))}
       </div>

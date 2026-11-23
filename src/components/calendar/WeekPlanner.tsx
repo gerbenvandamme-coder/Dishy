@@ -425,6 +425,7 @@ function PlannerBoard({ todayKey, dishes, initialPlan, initialChecked }: Planner
         open={modalOpen}
         editMode={editMode}
         isNew={false}
+        oneOff={modal?.oneOff ?? false}
         activeVariations={modal?.variations}
         onActiveVariationsChange={(variations) => {
           if (modal) setVariations(modal.date, variations);

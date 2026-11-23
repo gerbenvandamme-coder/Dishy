@@ -26,7 +26,7 @@ export const neoButton = `${SURFACE} ${FOCUS} inline-flex cursor-pointer items-c
 export const neoIconButton = `${SURFACE} ${FOCUS} inline-flex size-9 pointer-coarse:size-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-foreground transition-all duration-150 shadow-[3px_3px_7px_var(--tactile-shadow),-2px_-2px_5px_var(--tactile-highlight)] active:translate-y-0.5 active:shadow-[inset_2px_2px_4px_var(--tactile-shadow-soft),inset_-2px_-2px_4px_var(--tactile-inset-highlight)] disabled:pointer-events-none disabled:opacity-40`;
 
 /** Debossed well for inputs and textareas. */
-export const neoWell = `${SURFACE} ${FOCUS} w-full rounded-xl px-3 py-2 text-sm text-foreground neo-inset placeholder:text-muted-foreground aria-invalid:outline-2 aria-invalid:outline-destructive`;
+export const neoWell = `${SURFACE} ${FOCUS} w-full rounded-xl px-3 py-2 text-base text-foreground sm:text-sm neo-inset placeholder:text-muted-foreground aria-invalid:outline-2 aria-invalid:outline-destructive`;
 
 /** Extruded pill token. */
 export const pillRaised = `${SURFACE} inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium text-foreground shadow-[3px_3px_6px_rgba(0,0,0,0.2),-2px_-2px_5px_rgba(255,255,255,1)] dark:shadow-[3px_3px_6px_rgba(0,0,0,0.7),-2px_-2px_4px_rgba(255,255,255,0.04)]`;

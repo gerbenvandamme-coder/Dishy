@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useRef, useState, type ChangeEvent } from "react";
-import { Check, Clock, ImagePlus, Loader2, Plus, Save, Trash2, X } from "lucide-react";
+import { Check, Clock, ImagePlus, Loader2, Plus, Save, Sparkles, Trash2, X } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -13,6 +13,8 @@ import type { Dish, IngredientGroup } from "@/types/dish";
 import { cn } from "@/lib/utils";
 import { DISH_IMAGE_ACCEPT, uploadDishImage } from "@/lib/dishImages";
 import { DishImage } from "@/components/dishes/DishImage";
+import { IngredientPicker } from "@/components/dishes/IngredientPicker";
+import { useIngredientCatalog } from "@/components/dishes/useIngredientCatalog";
 import {
   DETAIL_PILLARS,
   createId,
@@ -28,6 +30,7 @@ import {
   neoToggle,
   neoWell,
   pillInset,
+  pillOneOff,
   pillRaised,
   PILLAR_STYLE,
   sageButton,
@@ -115,9 +118,9 @@ function IngredientPill({ name, optional, active, onRemove }: IngredientPillProp
           type="button"
           onClick={onRemove}
           aria-label={`Verwijder ${name}`}
-          className="-mr-1 inline-flex size-5 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:text-destructive focus-visible:outline-2 focus-visible:outline-ring"
+          className="-mr-2 inline-flex size-8 cursor-pointer items-center justify-center rounded-full text-muted-foreground hover:text-destructive focus-visible:outline-2 focus-visible:outline-ring"
         >
-          <X className="size-3.5" aria-hidden />
+          <X className="size-4" aria-hidden />
         </button>
       )}
     </span>
@@ -132,6 +135,8 @@ interface DishDetailBodyProps {
   dish: Dish;
   editMode: boolean;
   isNew: boolean;
+  /** A dish for one day only. Its ingredients may also be typed freely; library dishes use the ingredient list only. */
+  oneOff: boolean;
   initialActiveVariations?: string[];
   onActiveVariationsChange?: (variations: string[]) => void;
   onCancel: () => void;
@@ -143,6 +148,7 @@ function DishDetailBody({
   dish,
   editMode,
   isNew,
+  oneOff,
   initialActiveVariations,
   onActiveVariationsChange,
   onCancel,
@@ -158,6 +164,7 @@ function DishDetailBody({
   const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const catalog = useIngredientCatalog(editMode);
   const current = editMode ? draft : dish;
   const variations = current.variations ?? [];
 
@@ -283,6 +290,12 @@ function DishDetailBody({
             <DialogDescription className="sr-only">
               Pas de gegevens, ingrediënten en varianten van dit gerecht aan.
             </DialogDescription>
+            {oneOff && (
+              <span className={cn(pillOneOff, "w-fit")}>
+                <Sparkles className="size-3.5" aria-hidden />
+                Eenmalig gerecht
+              </span>
+            )}
             <div className="grid gap-4 sm:grid-cols-2">
               <Field
                 label="Naam"
@@ -361,6 +374,12 @@ function DishDetailBody({
           </>
         ) : (
           <>
+            {oneOff && (
+              <span className={cn(pillOneOff, "w-fit")}>
+                <Sparkles className="size-3.5" aria-hidden />
+                Eenmalig
+              </span>
+            )}
             <DialogTitle className="text-2xl leading-tight font-semibold tracking-tight text-balance">
               {dish.name}
             </DialogTitle>
@@ -380,6 +399,13 @@ function DishDetailBody({
       </DialogHeader>
 
       <div className="flex flex-col gap-4">
+        {editMode && (
+          <p className="text-xs text-muted-foreground">
+            {oneOff
+              ? "Kies uit je ingrediëntenlijst of typ zelf iets. Eigen ingrediënten blijven bij dit ene gerecht."
+              : "Kies ingrediënten uit je ingrediëntenlijst. Mist er iets, voeg het dan toe in de configurator."}
+          </p>
+        )}
         {DETAIL_PILLARS.map((pillar) => {
           const items = current.ingredients.filter((ingredient) => ingredient.group === pillar.group);
           if (!editMode && items.length === 0) return null;
@@ -419,10 +445,12 @@ function DishDetailBody({
               )}
 
               {editMode && (
-                <AddRow
+                <IngredientPicker
                   label={`${pillar.title} toevoegen`}
-                  placeholder="Nieuw ingrediënt"
-                  onAdd={(value) => addIngredient(pillar.group, value)}
+                  options={catalog.filter((entry) => entry.group === pillar.group)}
+                  taken={items.map((ingredient) => ingredient.name)}
+                  allowFree={oneOff}
+                  onAdd={(name) => addIngredient(pillar.group, name)}
                 />
               )}
             </section>
@@ -529,6 +557,8 @@ interface DishDetailModalProps {
   editMode: boolean;
   /** True when the dish has not been saved to the library yet. */
   isNew: boolean;
+  /** True for a dish that exists on one day of the weekmenu only. Defaults to false. */
+  oneOff?: boolean;
   /** Variations that start switched on (for example the ones planned for a day). */
   activeVariations?: string[];
   onActiveVariationsChange?: (variations: string[]) => void;
@@ -543,6 +573,7 @@ export function DishDetailModal({
   open,
   editMode,
   isNew,
+  oneOff = false,
   activeVariations,
   onActiveVariationsChange,
   onOpenChange,
@@ -558,6 +589,7 @@ export function DishDetailModal({
             dish={dish}
             editMode={editMode}
             isNew={isNew}
+            oneOff={oneOff}
             onCancel={() => onOpenChange(false)}
             initialActiveVariations={activeVariations}
             onActiveVariationsChange={onActiveVariationsChange}
